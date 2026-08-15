@@ -92,13 +92,14 @@ class Seq2Seq(object):
     def build_lstm_encoder( self, is_train=True, bef_args=None ):
         enc_lstm_sym = enc_lstm_unroll(num_lstm_layer=self.num_layers,
                                        seq_len=self.seq_len, num_hidden=self.hidden_size)
+        data_names = ['data'] + ['l%d_init_c' % i for i in range(self.num_layers)] + ['l%d_init_h' % i for i in range(self.num_layers)]
         if is_train:
-            encoder = mx.mod.Module(symbol=enc_lstm_sym, data_names=('data', 'l0_init_c', 'l0_init_h'),
+            encoder = mx.mod.Module(symbol=enc_lstm_sym, data_names=tuple(data_names),
                                     label_names=None, context=self.ctx)
 
-            encoder.bind(data_shapes=[('data', (self.batch_size, self.seq_len, self.embed_size)),
-                                      ('l0_init_c', (self.batch_size, self.hidden_size)),
-                                      ('l0_init_h', (self.batch_size, self.hidden_size))],
+            encoder.bind(data_shapes=[('data', (self.batch_size, self.seq_len, self.embed_size))] + \
+                        [('l%d_init_c' % i, (self.batch_size, self.hidden_size)) for i in range(self.num_layers)] + \
+                        [('l%d_init_h' % i, (self.batch_size, self.hidden_size)) for i in range(self.num_layers)],
                          inputs_need_grad=True,
                          for_training=is_train)
 
@@ -112,12 +113,12 @@ class Seq2Seq(object):
                 })
         else:
             batch = 1
-            encoder = mx.mod.Module(symbol=enc_lstm_sym, data_names=('data', 'l0_init_c', 'l0_init_h'),
+            encoder = mx.mod.Module(symbol=enc_lstm_sym, data_names=tuple(data_names),
                                     label_names=None, context=self.ctx)
 
-            encoder.bind(data_shapes=[('data', (batch, self.seq_len, self.embed_size)),
-                                      ('l0_init_c', (batch, self.hidden_size)),
-                                      ('l0_init_h', (batch, self.hidden_size))],
+            encoder.bind(data_shapes=[('data', (batch, self.seq_len, self.embed_size))] + \
+                        [('l%d_init_c' % i, (batch, self.hidden_size)) for i in range(self.num_layers)] + \
+                        [('l%d_init_h' % i, (batch, self.hidden_size)) for i in range(self.num_layers)],
                          for_training=is_train)
 
             encoder.init_params(initializer=mx.init.Xavier(factor_type="in", magnitude=2.34), arg_params=bef_args)
@@ -167,7 +168,7 @@ class Seq2Seq(object):
         self.embed[self.seq_len].forward(mx.io.DataBatch([enc_input_batch], []))
         enc_word_vecs = self.embed[self.seq_len].get_outputs()[0]
 
-        self.encoder.forward(mx.io.DataBatch([enc_word_vecs, self.init_c, self.init_h], []))
+        self.encoder.forward(mx.io.DataBatch([enc_word_vecs] + [self.init_c] * self.num_layers + [self.init_h] * self.num_layers, []))
         enc_last_h = self.encoder.get_outputs()[0]
 
         dec_seq_len = dec_input_batch.shape[1]
